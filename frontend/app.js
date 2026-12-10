@@ -165,6 +165,10 @@ function closeEditor() {
 async function submitRecipe(event) {
   event.preventDefault();
   const form = event.target;
+  const submitBtn = form.querySelector('button[type="submit"]');
+  // Защита от двойного клика: без этого два быстрых нажатия создают два рецепта.
+  if (submitBtn?.disabled) return;
+  if (submitBtn) submitBtn.disabled = true;
   const tags = form.tags.value.split(",").map((t) => t.trim()).filter(Boolean);
   const ingredients = [...document.querySelectorAll("#ingredients .ingredient-row")]
     .map((row) => ({
@@ -184,18 +188,30 @@ async function submitRecipe(event) {
     steps: form.steps.value.split("\n").map((s) => s.trim()).filter(Boolean),
   };
 
+  if (!body.title) {
+    toast("Укажите название рецепта", true);
+    if (submitBtn) submitBtn.disabled = false;
+    return;
+  }
+
+  const editingId = state.editing?.id;
+  // Окно закрываем сразу по нажатию «Сохранить», не дожидаясь ответа API:
+  // иначе на медленном YDB модалка висит открытой и хочется нажать ещё раз.
+  closeEditor();
+  toast(editingId ? "Сохраняю изменения…" : "Сохраняю рецепт…");
   try {
-    if (state.editing) {
-      await api(`/api/recipes/${state.editing.id}`, { method: "PUT", body: JSON.stringify(body) });
+    if (editingId) {
+      await api(`/api/recipes/${editingId}`, { method: "PUT", body: JSON.stringify(body) });
       toast("Рецепт обновлён");
     } else {
       await api("/api/recipes", { method: "POST", body: JSON.stringify(body) });
       toast("Рецепт добавлен");
     }
-    closeEditor();
     await loadRecipes();
   } catch (err) {
     toast(`Ошибка: ${err.message}`, true);
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
   }
 }
 
@@ -336,6 +352,13 @@ function bind() {
   $("#btn-close").onclick = closeEditor;
   $("#btn-cancel").onclick = closeEditor;
   $("#recipe-form").onsubmit = submitRecipe;
+  // Закрытие окна: клик по фону и Esc.
+  $("#modal").addEventListener("mousedown", (e) => {
+    if (e.target.id === "modal") closeEditor();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("#modal").classList.contains("hidden")) closeEditor();
+  });
   $("#btn-delete").onclick = deleteRecipe;
   $("#btn-add-ingredient").onclick = () => $("#ingredients").appendChild(ingredientRow());
   $("#week").value = state.week;
