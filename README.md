@@ -67,12 +67,12 @@ PDF-файл собирает Cloud Function, кладёт его в Object Stor
 |---|---|---|
 | 1 | CRUD | рецепт: создать, список/поиск, карточка, правка, удаление. Дополнительно — меню недели и PDF-отчёт |
 | 2 | Стек и версии | Python 3.12 + FastAPI, vanilla JS SPA без сборки. Версии зафиксированы в `app/requirements.txt` и `functions/pdf/requirements.txt` |
-| 3 | Статика в Object Storage | `urfu-static`: публичный read, корректные `Content-Type`; SPA в проде отдаётся ВМ (`/opt/urfu/frontend`) |
+| 3 | Статика в Object Storage | `urfu-static`: публичный read, корректные `Content-Type`. CSS/JS/favicon грузятся браузером напрямую из бакета; ВМ отдаёт только HTML-оболочку SPA |
 | 4 | Балансировщик | **Network Load Balancer**: статический IP, listener TCP :80, target group с healthcheck |
 | 5 | Terraform | один корневой модуль: сеть, SG, бакеты, ВМ, YDB, функция, NLB; state — в Object Storage (`urfu-tfstate-<suffix>`), ключи вне репозитория (`secrets/`, `.gitignore`) |
 | 6 | VPC | сеть `urfu-net`, подсети в `ru-central1-a` и `ru-central1-d`, правила SG и объяснение маршрутов (ниже) |
 | 7 | Serverless | Cloud Function (PDF) + Serverless YDB (данные) |
-| 8 | Наблюдаемость | практическая инструкция (дашборд + алерт) в [`docs/monitoring.md`](docs/monitoring.md); провайдер не умеет создавать дашборды — см. «Мониторинг» |
+| 8 | Наблюдаемость | приложение пишет метрики `urfu.api.*` в Monium; дашборд `cookbook-overview` создаётся из `monitoring/dashboard.json` (gRPC), алерт — в консоли: [`docs/monitoring.md`](docs/monitoring.md) |
 
 ## Сервисные аккаунты
 
@@ -163,10 +163,13 @@ YDB_ENDPOINT=... YDB_DATABASE=... YDB_SA_KEY_FILE=secrets/sa-terraform.key.json 
 
 ## Мониторинг
 
-Дашборды и алерты создаются вручную в консоли Monitoring — в провайдере
-`yandex-cloud` есть `yandex_monitoring_dashboard`, но dashboard-виджеты через
-Terraform собираются нестабильно (провайдер не сходится по `chart_id`), а алертов
-в схеме нет вовсе. Пошаговая инструкция: [`docs/monitoring.md`](docs/monitoring.md).
+Приложение само пишет в Monium метрики `urfu.api.requests`,
+`urfu.api.responses_5xx`, `urfu.api.latency_ms` (`app/metrics.py`, IAM-токен
+сервисного аккаунта ВМ). Дашборд `cookbook-overview` уже создан и
+пересоздаётся командой `make dashboard` из `monitoring/dashboard.json`
+(дашборды доступны только по gRPC, REST отвечает 404). Алерты через API
+недоступны (`POST /monitoring/v1/alerts` → 405) — создаются в консоли, шаги и
+тест уведомления: [`docs/monitoring.md`](docs/monitoring.md).
 
 Быстрый smoke-тест без Monitoring:
 
@@ -204,10 +207,11 @@ make pdf            # PDF за текущую неделю
 ## Структура репозитория
 
 ```
-app/                 FastAPI: main.py, db.py, models.py, pdf_client.py
-frontend/            SPA без сборки: index.html, app.js, styles.css
+app/                 FastAPI: main.py, db.py, models.py, pdf_client.py, metrics.py
+frontend/            SPA без сборки: index.html, app.js, styles.css (заливается в бакет)
 functions/pdf/       Cloud Function: index.py + vendor + шрифт DejaVu
-scripts/             build-function.sh, seed.sh, make-backend-hcl.js
+monitoring/          dashboard.json + vendored protos для gRPC-дашборда Monium
+scripts/             build-function.sh, seed.sh, dashboard.sh, monitoring-read.sh
 bootstrap/           00-service-accounts.sh
 *.tf                 корневой Terraform-модуль (network, security, nlb, vm, ydb, storage, function)
 docs/                service-accounts.md, monitoring.md

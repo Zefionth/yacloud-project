@@ -67,5 +67,12 @@ pdf:
 	curl -sf -X POST $(BASE_URL)/api/menu/$(shell date +%G-W%V)/purchases \
 	  -H 'Content-Type: application/json' -d '{}' ; echo
 
+
+dashboard: ## Пересоздать дашборд Monium из monitoring/dashboard.json (grpcurl)
+	./scripts/dashboard.sh
+
+monitoring-smoke: ## Прочитать urfu.api.requests за последние 15 минут
+	./scripts/monitoring-read.sh
+
 destroy:
 	terraform destroy

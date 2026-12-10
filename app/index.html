@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Кухня на неделю</title>
+  <link rel="icon" href="https://storage.yandexcloud.net/urfu-static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="https://storage.yandexcloud.net/urfu-static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">🍳</span>
+      <div>
+        <h1>Кухня на неделю</h1>
+        <p class="brand-sub">рецепты → меню → список покупок</p>
+      </div>
+    </div>
+    <nav class="tabs" id="tabs">
+      <button class="tab active" data-view="recipes">Рецепты</button>
+      <button class="tab" data-view="menu">Меню на неделю</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="view-recipes" class="view active">
+      <div class="toolbar">
+        <input id="search" type="search" placeholder="Поиск по названию, описанию, тегам…" autocomplete="off">
+        <button id="btn-new-recipe" class="primary">+ Рецепт</button>
+      </div>
+      <div id="tag-filter" class="chips"></div>
+      <div id="recipes" class="grid"></div>
+      <p id="recipes-empty" class="empty hidden">Рецептов пока нет — добавь первый.</p>
+    </section>
+
+    <section id="view-menu" class="view">
+      <div class="toolbar">
+        <label class="week-label">Неделя
+          <input id="week" type="week">
+        </label>
+        <div class="spacer"></div>
+        <button id="btn-pdf" class="primary">Скачать список покупок (PDF)</button>
+        <button id="btn-save-menu">Сохранить меню</button>
+      </div>
+      <div id="menu-days" class="menu-days"></div>
+      <div id="pdf-result" class="pdf-result hidden"></div>
+    </section>
+  </main>
+
+  <div id="modal" class="modal hidden" aria-hidden="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="modal-title">Новый рецепт</h2>
+        <button id="btn-close" class="icon" title="Закрыть">✕</button>
+      </div>
+      <form id="recipe-form" class="form">
+        <label>Название
+          <input name="title" required maxlength="120" placeholder="Паста карбонара">
+        </label>
+        <label>Описание
+          <textarea name="description" rows="2" placeholder="Быстрый ужин на двоих"></textarea>
+        </label>
+        <div class="row">
+          <label>Порции
+            <input name="servings" type="number" min="1" max="50" value="2">
+          </label>
+          <label>Время, мин
+            <input name="time_min" type="number" min="1" max="1440" value="30">
+          </label>
+          <label>Теги (через запятую)
+            <input name="tags" placeholder="ужин, паста, быстро">
+          </label>
+        </div>
+        <fieldset>
+          <legend>Ингредиенты</legend>
+          <div id="ingredients"></div>
+          <button type="button" id="btn-add-ingredient" class="ghost">+ ингредиент</button>
+        </fieldset>
+        <label>Шаги (по одному в строке)
+          <textarea name="steps" rows="4" placeholder="Поставить воду&#10;Обжарить бекон"></textarea>
+        </label>
+        <div class="modal-actions">
+          <button type="button" id="btn-delete" class="danger hidden">Удалить</button>
+          <div class="spacer"></div>
+          <button type="button" id="btn-cancel">Отмена</button>
+          <button type="submit" class="primary">Сохранить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="https://storage.yandexcloud.net/urfu-static/app.js"></script>
+</body>
+</html>

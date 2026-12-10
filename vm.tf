@@ -47,6 +47,7 @@ resource "yandex_compute_instance" "app" {
       reports_bucket = yandex_storage_bucket.reports.bucket
       code_url       = "https://storage.yandexcloud.net/${yandex_storage_bucket.code.bucket}/app/latest.tar.gz"
       function_id    = yandex_function.pdf.id
+      folder_id      = var.folder_id
     })
   }
 }

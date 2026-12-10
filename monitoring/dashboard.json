@@ -1,0 +1,69 @@
+{
+  "folder_id": "b1gr4k6keo42ckgk71a8",
+  "name": "cookbook-overview",
+  "title": "Кухня на неделю — обзор",
+  "description": "API кухни: запросы, ответы 5xx и время ответа (метрики urfu.*)",
+  "widgets": [
+    {
+      "position": { "x": 0, "y": 0, "w": 12, "h": 4 },
+      "title": { "text": "Кухня на неделю", "size": "TITLE_SIZE_M" }
+    },
+    {
+      "position": { "x": 0, "y": 4, "w": 24, "h": 12 },
+      "chart": {
+        "id": "requests",
+        "title": "Запросы к API",
+        "queries": {
+          "targets": [
+            { "query": "urfu.api.requests{}", "name": "requests" }
+          ],
+          "downsampling": {
+            "grid_interval": 60000,
+            "grid_aggregation": "GRID_AGGREGATION_SUM",
+            "gap_filling": "GAP_FILLING_NULL"
+          }
+        },
+        "visualization_settings": { "type": "VISUALIZATION_TYPE_COLUMN" },
+        "display_legend": true
+      }
+    },
+    {
+      "position": { "x": 24, "y": 4, "w": 24, "h": 12 },
+      "chart": {
+        "id": "errors",
+        "title": "Ответы 5xx",
+        "queries": {
+          "targets": [
+            { "query": "urfu.api.responses_5xx{}", "name": "errors" }
+          ],
+          "downsampling": {
+            "grid_interval": 60000,
+            "grid_aggregation": "GRID_AGGREGATION_SUM",
+            "gap_filling": "GAP_FILLING_NULL"
+          }
+        },
+        "visualization_settings": { "type": "VISUALIZATION_TYPE_COLUMN" },
+        "display_legend": true
+      }
+    },
+    {
+      "position": { "x": 0, "y": 16, "w": 24, "h": 12 },
+      "chart": {
+        "id": "latency",
+        "title": "Время ответа, мс",
+        "queries": {
+          "targets": [
+            { "query": "urfu.api.latency_ms{}", "name": "latency" }
+          ],
+          "downsampling": {
+            "grid_interval": 60000,
+            "grid_aggregation": "GRID_AGGREGATION_AVG",
+            "gap_filling": "GAP_FILLING_NULL"
+          }
+        },
+        "visualization_settings": { "type": "VISUALIZATION_TYPE_LINE" },
+        "display_legend": true
+      }
+    }
+  ]
+}

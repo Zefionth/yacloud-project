@@ -60,7 +60,8 @@ resource "yandex_storage_object" "static" {
 
   bucket = yandex_storage_bucket.static.bucket
   key    = each.key
-  source = "${local.frontend_dir}/${each.key}"
+  source      = "${local.frontend_dir}/${each.key}"
+  source_hash = filesha256("${local.frontend_dir}/${each.key}")
   content_type = lookup(
     local.content_types,
     lower(reverse(split(".", each.key))[0]),

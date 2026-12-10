@@ -5,6 +5,7 @@ CRM-сценарий: рецепты с ингредиентами и шагам
 """
 
 import os
+import time
 import uuid
 from collections import defaultdict
 
@@ -13,12 +14,28 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 import db
+import metrics
 import pdf_client
 from models import MenuIn, PurchaseRequest, RecipeIn
 
 APP_ENV = os.getenv("APP_ENV", "production")
 
 app = FastAPI(title="Кухня на неделю", version="1.0.0")
+metrics.start()
+
+
+@app.middleware("http")
+async def count_requests(request, call_next):
+    started = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        metrics.observe(request.url.path, 500, (time.perf_counter() - started) * 1000)
+        raise
+    metrics.observe(
+        request.url.path, response.status_code, (time.perf_counter() - started) * 1000
+    )
+    return response
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -130,6 +147,8 @@ def build_purchases(week: str, _data: PurchaseRequest | None = None):
 
 
 # SPA отдаётся тем же процессом: один входной адрес (NLB → ВМ:8080).
-FRONTEND_DIR = os.getenv("FRONTEND_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "frontend"))
+FRONTEND_DIR = os.getenv(
+    "FRONTEND_DIR", os.path.dirname(os.path.abspath(__file__))
+)
 if os.path.isdir(FRONTEND_DIR):
     app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")

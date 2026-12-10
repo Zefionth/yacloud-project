@@ -25,6 +25,7 @@ write_files:
       YDB_DATABASE=${ydb_database}
       REPORTS_BUCKET=${reports_bucket}
       FUNCTION_ID=${function_id}
+      FOLDER_ID=${folder_id}
 
   - path: /etc/systemd/system/urfu-app.service
     permissions: "0644"

@@ -1,3 +1,8 @@
+output "folder_id" {
+  description = "Каталог, в котором развёрнут проект"
+  value       = var.folder_id
+}
+
 output "app_url" {
   description = "Публичный адрес приложения (через NLB)"
   value       = local.app_url
