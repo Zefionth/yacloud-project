@@ -8,6 +8,8 @@ locals {
   zone       = var.zone
   zone_b     = "ru-central1-d"
 
+  grafana_admin_password = try(trimspace(file("${path.module}/secrets/grafana-admin.txt")), "admin")
+
   bucket_static  = "${var.prefix}-static"
   bucket_reports = "${var.prefix}-reports"
   bucket_code    = "${var.prefix}-code"

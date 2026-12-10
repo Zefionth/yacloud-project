@@ -20,8 +20,8 @@ recorded, as there is no billing account linked». Поэтому на ВМ по
 ## Архитектура
 
 ```
-ВМ urfu-app   (ru-central1-a)   ─┐            NLB 89.169.129.63
-ВМ urfu-app-b (ru-central1-d)   ─┤            ├─ :80   → :8080 (API + SPA)
+ВМ urfu-ig-1 (ru-central1-a)   ─┐            NLB 89.169.129.63
+ВМ urfu-ig-2 (ru-central1-d)   ─┤            ├─ :80   → :8080 (API + SPA)
   каждая:                          │            └─ :3000 → :3000 (Grafana)
   ┌──────────────────────────────┐ │
   │ urfu-app :8080 (/metrics) ─┐ │ │
@@ -73,8 +73,9 @@ recorded, as there is no billing account linked». Поэтому на ВМ по
   `/etc/systemd/system/grafana-server.service.d/override.conf` и перезапустить.
 - Порты 9090/9100/3000 открыты только внутри ВМ; наружу Grafana выходит через
   отдельный listener NLB `:3000` (Terraform `nlb.tf`), в SG разрешён `:3000`.
-- Prometheus UI — через SSH-туннель:
-  `ssh -i secrets/ssh_key -L 9090:localhost:9090 ubuntu@89.169.157.106`.
+- Prometheus UI наружу не выведен. Смотреть графики и состояние таргетов —
+  в Grafana (`:3000`); зайти на ВМ по SSH можно (`make ssh HOST=<ip>`),
+  публичные IP у ВМ есть для отладки.
 
 ## Установка и обновление
 

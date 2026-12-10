@@ -13,14 +13,20 @@ output "nlb_public_ip" {
   value       = yandex_vpc_address.nlb.external_ipv4_address[0].address
 }
 
-output "vm_external_ip" {
-  description = "Публичный IP ВМ (для SSH/администрирования)"
-  value       = yandex_compute_instance.app.network_interface[0].nat_ip_address
+output "app_nodes" {
+  description = "ВМ приложения: зона, внутренний IP, публичный IP для отладки"
+  value = {
+    for k, i in yandex_compute_instance.app : k => {
+      zone       = i.zone
+      internal   = i.network_interface[0].ip_address
+      external   = i.network_interface[0].nat_ip_address
+    }
+  }
 }
 
-output "vm_external_ip_b" {
-  description = "Публичный IP второй ВМ (для SSH/администрирования)"
-  value       = yandex_compute_instance.app_b.network_interface[0].nat_ip_address
+output "target_group_id" {
+  description = "Target group с двумя ВМ приложения"
+  value       = yandex_lb_target_group.app.id
 }
 
 output "ydb_endpoint" {
@@ -42,3 +48,5 @@ output "buckets" {
 output "function_id" {
   value = yandex_function.pdf.id
 }
+
+

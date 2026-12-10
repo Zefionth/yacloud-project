@@ -24,12 +24,11 @@ PDF-файл собирает Cloud Function, кладёт его в Object Stor
                      ┌────────────────────────────────────┐
  пользователь ──────▶│  Network Load Balancer (TCP :80)   │
                      └───────────────┬────────────────────┘
-                       target group → 10.10.0.25:8080
-                                      10.10.1.10:8080
+                     target group urfu-tg ← две ВМ
                                      ▼
               ┌──────────────────────────────┐
-              │  ВМ Ubuntu 24.04 (зона a)    │
-              │  ВМ Ubuntu 24.04 (зона d)    │
+              │  Две ВМ (a и d)              │
+              │  Ubuntu 24.04 (a и d)        │
               │  uvicorn :8080               │
               │  ├─ SPA (frontend/)          │
               │  ├─ /api/* FastAPI           │
@@ -51,11 +50,16 @@ PDF-файл собирает Cloud Function, кладёт его в Object Stor
 - **Network Load Balancer** — единственная публичная точка, TCP 80 → ВМ:8080.
   Основной балансировщик РФ-облака, дешевле ALB и не требует `vpc.publicAdmin`
   сверх ролей проекта. Healthcheck — TCP :8080, target group содержит обе ВМ.
-- **Две ВМ** в зонах `ru-central1-a` и `ru-central1-d` — Ubuntu 24.04, cloud-init
-  ставит python-venv, скачивает бандл приложения из `urfu-code` и поднимает
-  systemd-сервис `urfu-app` (uvicorn, порт 8080). Тот же процесс отдаёт SPA
-  из `/opt/urfu`, поэтому вход — один адрес. ВМ без статических IP; исходящий
-  трафик идёт через **NAT-шлюз** (таблица маршрутов `urfu-rt-nat`).
+- **Две ВМ приложения** — `yandex_compute_instance` с `for_each`: зоны
+  `ru-central1-a`/`ru-central1-d`, фиксированные внутренние адреса 10.10.0.10 и
+  10.10.1.10, публичный IP для отладки (`nat = true`), сервисный аккаунт
+  `sa-app`. Обе ВМ — цели target group `urfu-tg`; healthcheck — TCP :8080.
+  Cloud-init ставит python-venv, скачивает бандл из `urfu-code`, поднимает
+  systemd-сервис `urfu-app`; тот же процесс отдаёт SPA, поэтому вход — один
+  адрес. Исходящий трафик — через **NAT-шлюз** (`urfu-nat` + `urfu-rt-nat`).
+  Instance Group сознательно не используется: на этом стенде она зацикливалась
+  на `AWAITING_STARTUP_DURATION` и плодила инстансы, а `rolling-recreate`
+  падал на несовпадении metadata операции — две обычные ВМ предсказуемее.
 - **Grafana/Prometheus** — на обеих ВМ, слушают 3000, доступны через NLB :3000.
 - **YDB serverless** — таблицы `recipes` (состав рецепта в JSON), `menus`
   (меню недели в JSON), `reports` (кто/когда/какой PDF).
@@ -88,6 +92,7 @@ PDF-файл собирает Cloud Function, кладёт его в Object Stor
 | `sa-terraform` | `editor`, `vpc.publicAdmin`, `iam.serviceAccounts.user` | Terraform: сеть, ВМ, NLB, бакеты, state |
 | `sa-app` | `storage.editor`, `ydb.editor`, `functions.functionInvoker`, `monium.metrics.writer` | бэкенд на ВМ: YDB, бакеты, вызов функции |
 | `sa-fn` | `storage.uploader` на `urfu-reports`, `monium.metrics.writer` | функция пишет PDF |
+| `ig-operator` | `compute.editor`, `load-balancer.editor`, `iam.serviceAccounts.user` | создавался под Instance Group; в текущей схеме не используется (ВМ ходят под `sa-app`) |
 
 Подробности: [`docs/service-accounts.md`](docs/service-accounts.md),
 [`bootstrap/00-service-accounts.sh`](bootstrap/00-service-accounts.sh).
@@ -109,7 +114,7 @@ NLB работает на L4 и security-групп не имеет; для ВМ
 ## Как развернуть
 
 Требуется: `yc` CLI, Terraform ≥ 1.6, ключ `sa-agent` в `secrets/sa-agent.key.json`,
-`secrets/ssh_key` (+`ssh_key.pub`) для доступа к ВМ.
+пара `secrets/ssh_key`/`secrets/ssh_key.pub` (для `make deploy` и отладки).
 
 ```bash
 # 1) сервисные аккаунты, ключи, state-бакет (идемпотентно, из Cloud Shell или локально)
@@ -122,7 +127,7 @@ make apply
 # 3) адреса
 terraform output -raw app_url
 terraform output -raw nlb_public_ip
-terraform output -raw vm_external_ip
+terraform output -json app_nodes    # зона, внутренний и внешний IP каждой ВМ
 
 # 4) демо-данные и проверка PDF
 BASE_URL=$(terraform output -raw app_url) bash scripts/seed.sh
@@ -131,11 +136,31 @@ BASE_URL=$(terraform output -raw app_url) bash scripts/seed.sh
 `make build` собирает зависимости функции под linux/python3.12
 (`functions/pdf/_vendor`, `fonts/DejaVuSans.ttf`), `make apply` запускает его сам.
 
-### Обновление приложения (без пересоздания ВМ)
+### Обновление приложения
+
+Код можно доставлять двумя путями.
+
+1. Через cloud-init (медленно, зато без SSH): `terraform apply` обновляет бандл
+   `app/latest.tar.gz` в `urfu-code`, затем
+   `terraform apply -replace='yandex_compute_instance.app["a"]'` (и то же для `"b"`).
+   ВМ пересоздаётся и на старте скачивает свежий бандл.
+2. По SSH (быстро, `make deploy`): `scripts/deploy.sh` раскладывает `app/` и
+   `frontend/` на обе ВМ и перезапускает сервис. Цель `make deploy` вызывает
+   тот же скрипт; IP берутся из `terraform output -json app_nodes`.
 
 ```bash
-make deploy   # tar app/ + frontend/ → /opt/urfu, рестарт urfu-app, healthcheck
+bash scripts/deploy.sh         # или: make deploy
 ```
+
+### SSH-отладка
+
+```bash
+make ssh HOST=51.250.73.102    # ВМ в зоне a
+make logs HOST=51.250.73.102   # journalctl -u urfu-app
+```
+
+Если публичный IP не нужен, у ВМ можно выставить `nat = false` и ходить через
+NLB/графики — но для отладки на стенде публичный IP оставлен.
 
 ### Обновление Cloud Function
 

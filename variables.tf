@@ -80,3 +80,9 @@ variable "reports_ttl_days" {
   type        = number
   default     = 30
 }
+
+variable "app_service_account" {
+  description = "Сервисный аккаунт ВМ приложения (YDB, Object Storage, Cloud Functions)"
+  type        = string
+  default     = "sa-app"
+}

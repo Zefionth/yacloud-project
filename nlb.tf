@@ -1,25 +1,23 @@
 # Network Load Balancer: единственная публичная точка входа (L4, HTTP на 80)
 
+resource "yandex_lb_target_group" "app" {
+  name      = "${var.prefix}-tg"
+  folder_id = var.folder_id
+
+  dynamic "target" {
+    for_each = local.app_nodes
+    content {
+      subnet_id = target.value.subnet_id
+      address   = target.value.ipv4
+    }
+  }
+}
+
 resource "yandex_vpc_address" "nlb" {
   name = "${var.prefix}-nlb-ip2"
 
   external_ipv4_address {
     zone_id = var.zone
-  }
-}
-
-resource "yandex_lb_target_group" "app" {
-  name      = "${var.prefix}-tg-app"
-  region_id = "ru-central1"
-
-  target {
-    subnet_id = yandex_vpc_subnet.a.id
-    address   = yandex_compute_instance.app.network_interface[0].ip_address
-  }
-
-  target {
-    subnet_id = yandex_vpc_subnet.b.id
-    address   = yandex_compute_instance.app_b.network_interface[0].ip_address
   }
 }
 
@@ -52,6 +50,8 @@ resource "yandex_lb_network_load_balancer" "main" {
     }
   }
 
+  # Target group собирается из двух ВМ: фиксированные внутренние адреса,
+  # обе зоны, healthcheck на /api/health.
   attached_target_group {
     target_group_id = yandex_lb_target_group.app.id
 

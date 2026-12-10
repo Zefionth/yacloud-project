@@ -19,6 +19,7 @@
     <nav class="tabs" id="tabs">
       <button class="tab active" data-view="recipes">Рецепты</button>
       <button class="tab" data-view="menu">Меню на неделю</button>
+      <button class="tab" data-view="alerts">Алерты</button>
     </nav>
   </header>
 
@@ -44,6 +45,16 @@
       </div>
       <div id="menu-days" class="menu-days"></div>
       <div id="pdf-result" class="pdf-result hidden"></div>
+    </section>
+
+    <section id="view-alerts" class="view">
+      <div class="toolbar">
+        <p class="hint">Срабатывания алертов: Prometheus → Grafana → вебхук → YDB.</p>
+        <div class="spacer"></div>
+        <button id="btn-refresh-alerts">Обновить</button>
+      </div>
+      <div id="alerts" class="alerts"></div>
+      <p id="alerts-empty" class="empty hidden">Пока тихо — алертов не было.</p>
     </section>
   </main>
 

@@ -121,3 +121,31 @@ resource "yandex_storage_object" "app_bundle" {
   access_key   = yandex_iam_service_account_static_access_key.storage.access_key
   secret_key   = yandex_iam_service_account_static_access_key.storage.secret_key
 }
+
+# Конфиги мониторинга и установщик — их скачивает cloud-init каждой ВМ группы.
+resource "yandex_storage_object" "monitoring" {
+  for_each = toset(concat(
+    ["prometheus.yml"],
+    [for f in fileset("${path.module}/monitoring/grafana", "*.yml") : "grafana/${f}"],
+    [for f in fileset("${path.module}/monitoring/grafana/dashboards", "*.json") : "grafana/dashboards/${f}"],
+    [for f in fileset("${path.module}/monitoring/grafana/alerting", "*.yml") : "grafana/alerting/${f}"],
+  ))
+
+  bucket       = yandex_storage_bucket.code.bucket
+  key          = "monitoring/${each.key}"
+  source       = "${path.module}/monitoring/${each.key}"
+  source_hash  = filesha256("${path.module}/monitoring/${each.key}")
+  content_type = "text/plain; charset=utf-8"
+  access_key   = yandex_iam_service_account_static_access_key.storage.access_key
+  secret_key   = yandex_iam_service_account_static_access_key.storage.secret_key
+}
+
+resource "yandex_storage_object" "monitoring_installer" {
+  bucket       = yandex_storage_bucket.code.bucket
+  key          = "scripts/install-monitoring.sh"
+  source       = "${path.module}/scripts/install-monitoring.sh"
+  source_hash  = filesha256("${path.module}/scripts/install-monitoring.sh")
+  content_type = "text/x-shellscript; charset=utf-8"
+  access_key   = yandex_iam_service_account_static_access_key.storage.access_key
+  secret_key   = yandex_iam_service_account_static_access_key.storage.secret_key
+}
