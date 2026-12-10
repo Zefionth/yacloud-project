@@ -1,0 +1,12 @@
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: urfu-app-webhook
+    receivers:
+      - uid: urfu-app-webhook
+        type: webhook
+        disableResolveMessage: false
+        settings:
+          url: http://127.0.0.1:8080/api/alerts/hook
+          httpMethod: POST

@@ -206,3 +206,42 @@ def save_report(report_id: str, week: str, url: str) -> None:
         "$created_at": _ts_param(_now_naive_utc()),
     }
     get_pool().execute_with_retries(query, params)
+
+
+def save_alert(alert: dict) -> None:
+    alert_id = str(uuid.uuid4())
+    query = """
+        DECLARE $id AS Utf8;
+        DECLARE $name AS Utf8;
+        DECLARE $status AS Utf8;
+        DECLARE $summary AS Utf8;
+        DECLARE $created_at AS Timestamp;
+        UPSERT INTO alerts (id, name, status, summary, created_at)
+        VALUES ($id, $name, $status, $summary, $created_at);
+    """
+    params = {
+        "$id": alert_id,
+        "$name": str(alert.get("name") or ""),
+        "$status": str(alert.get("status") or ""),
+        "$summary": str(alert.get("summary") or ""),
+        "$created_at": _ts_param(_now_naive_utc()),
+    }
+    get_pool().execute_with_retries(query, params)
+
+
+def list_alerts(limit: int = 50) -> list[dict]:
+    query = f"""
+        SELECT id, name, status, summary, created_at
+        FROM alerts ORDER BY created_at DESC LIMIT {int(limit)};
+    """
+    result_sets = get_pool().execute_with_retries(query)
+    return [
+        {
+            "id": row["id"],
+            "name": row["name"],
+            "status": row["status"],
+            "summary": row["summary"],
+            "updated": row["created_at"].strftime("%Y-%m-%dT%H:%M:%S") if row["created_at"] else "",
+        }
+        for row in result_sets[0].rows
+    ]

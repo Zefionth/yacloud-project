@@ -1,0 +1,14 @@
+# Prometheus на ВМ приложения: скрейпит сам API и node_exporter.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: urfu
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["127.0.0.1:8080"]
+
+  - job_name: node
+    static_configs:
+      - targets: ["127.0.0.1:9100"]

@@ -34,6 +34,19 @@ resource "yandex_lb_network_load_balancer" "main" {
     }
   }
 
+  # Grafana: мониторинг (аналог Monium для аккаунта без биллинга).
+  listener {
+    name        = "grafana"
+    port        = 3000
+    target_port = 3000
+    protocol    = "tcp"
+
+    external_address_spec {
+      ip_version = "ipv4"
+      address    = yandex_vpc_address.nlb.external_ipv4_address[0].address
+    }
+  }
+
   attached_target_group {
     target_group_id = yandex_lb_target_group.app.id
 

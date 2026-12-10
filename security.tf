@@ -23,6 +23,13 @@ resource "yandex_vpc_security_group" "vm" {
   }
 
   ingress {
+    description    = "Grafana (порт 3000) — только со своего NLB-адреса"
+    protocol       = "TCP"
+    port           = 3000
+    v4_cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  ingress {
     description    = "SSH — развёртывание и отладка"
     protocol       = "TCP"
     port           = 22

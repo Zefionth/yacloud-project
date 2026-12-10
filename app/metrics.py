@@ -97,3 +97,25 @@ def start() -> None:
         return
     _started = True
     threading.Thread(target=_loop, name="metrics-flusher", daemon=True).start()
+
+
+# --- Prometheus-экспозиция (для Grafana/Prometheus на ВМ) ---------------
+# Те же события, что уходят в Monitoring API, отдаём в формате Prometheus
+# по /metrics, чтобы их скрейпил Prometheus.
+
+from prometheus_client import Counter, Gauge, Histogram  # noqa: E402
+
+PROM_REQUESTS = Counter(
+    "http_requests_total", "HTTP-запросы API", ["method", "route", "status"]
+)
+PROM_LATENCY = Histogram(
+    "http_request_duration_seconds", "Длительность запроса, с", ["route"]
+)
+PROM_UP = Gauge("urfu_app_up", "1 — приложение отвечает")
+PROM_UP.set(1)
+
+
+def prom_observe(method: str, path: str, status_code: int, duration_ms: float) -> None:
+    route = path if len(path) < 64 else path[:64]
+    PROM_REQUESTS.labels(method=method or "GET", route=route, status=str(status_code)).inc()
+    PROM_LATENCY.labels(route=route).observe(duration_ms / 1000.0)

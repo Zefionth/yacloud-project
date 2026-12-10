@@ -171,3 +171,16 @@ legend { color: var(--muted); font-size: 13px; padding: 0 6px; }
   .form .row { grid-template-columns: 1fr 1fr; }
   .ingredient-row { grid-template-columns: 1fr 80px 90px 30px; }
 }
+
+/* --- вкладка «Алерты» --- */
+.alerts { display: flex; flex-direction: column; gap: 10px; }
+.alert-card { border: 1px solid var(--line, #2a2f3a); border-radius: 12px; padding: 12px 14px; background: var(--card, #161a22); }
+.alert-card.firing { border-color: #b3261e; box-shadow: inset 3px 0 0 #e5484d; }
+.alert-card.resolved { border-color: #2f6f3e; box-shadow: inset 3px 0 0 #46a758; }
+.alert-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.alert-head h3 { margin: 0; font-size: 15px; }
+.alert-head time { margin-left: auto; font-size: 12px; opacity: .6; }
+.badge { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor; }
+.badge.firing { color: #ff6b6b; }
+.badge.resolved { color: #69db7c; }
+.alert-card p { margin: 8px 0 0; font-size: 13px; opacity: .8; }

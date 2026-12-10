@@ -291,12 +291,37 @@ async function makePdf() {
   }
 }
 
+async function loadAlerts() {
+  const box = $("#alerts");
+  const empty = $("#alerts-empty");
+  try {
+    const data = await api("/api/alerts");
+    const items = data.alerts || [];
+    box.innerHTML = items
+      .map(
+        (a) => `<article class="alert-card ${escapeHtml(a.status)}">
+          <div class="alert-head">
+            <span class="badge ${escapeHtml(a.status)}">${a.status === "firing" ? "сработал" : "восстановился"}</span>
+            <h3>${escapeHtml(a.name)}</h3>
+            <time>${escapeHtml(a.updated || a.since || "")}</time>
+          </div>
+          <p>${escapeHtml(a.summary || "")}</p>
+        </article>`
+      )
+      .join("");
+    empty.classList.toggle("hidden", items.length > 0);
+  } catch (err) {
+    toast(`Алерты недоступны: ${err.message}`, true);
+  }
+}
+
 /* ---------- инициализация ---------- */
 
 function switchView(view) {
   document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.dataset.view === view));
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${view}`));
   if (view === "menu") loadMenu();
+  if (view === "alerts") loadAlerts();
 }
 
 function bind() {
@@ -320,6 +345,7 @@ function bind() {
   };
   $("#btn-save-menu").onclick = saveMenu;
   $("#btn-pdf").onclick = makePdf;
+  $("#btn-refresh-alerts").onclick = loadAlerts;
   $("#modal").addEventListener("click", (e) => {
     if (e.target.id === "modal") closeEditor();
   });

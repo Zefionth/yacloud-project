@@ -9,9 +9,11 @@ import time
 import uuid
 from collections import defaultdict
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 import db
 import metrics
@@ -30,12 +32,20 @@ async def count_requests(request, call_next):
     try:
         response = await call_next(request)
     except Exception:
-        metrics.observe(request.url.path, 500, (time.perf_counter() - started) * 1000)
+        elapsed = (time.perf_counter() - started) * 1000
+        metrics.observe(request.url.path, 500, elapsed)
+        metrics.prom_observe(request.method, request.url.path, 500, elapsed)
         raise
-    metrics.observe(
-        request.url.path, response.status_code, (time.perf_counter() - started) * 1000
-    )
+    elapsed = (time.perf_counter() - started) * 1000
+    metrics.observe(request.url.path, response.status_code, elapsed)
+    metrics.prom_observe(request.method, request.url.path, response.status_code, elapsed)
     return response
+
+
+@app.get("/metrics")
+def prometheus_metrics():
+    """Экспозиция для Prometheus (Grafana на ВМ снимает графики отсюда)."""
+    return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -144,6 +154,34 @@ def build_purchases(week: str, _data: PurchaseRequest | None = None):
     report_id = str(uuid.uuid4())
     db.save_report(report_id, week, result["url"])
     return {"id": report_id, "week": week, "url": result["url"], "items": items}
+
+
+# --- Уведомления Grafana ------------------------------------------------
+# Grafana отправляет алерты вебхуком в приложение: так уведомления видны
+# в самом сервисе (GET /api/alerts) и попадают в журнал, даже если почта
+# или Telegram не настроены.
+
+# Уведомления храним в YDB, чтобы история переживала перезапуск приложения.
+
+@app.post("/api/alerts/hook", status_code=202)
+async def grafana_alert_hook(request: Request):
+    payload = await request.json()
+    alerts = payload.get("alerts") or []
+    for item in alerts:
+        db.save_alert(
+            {
+                "status": item.get("status"),
+                "name": item.get("labels", {}).get("alertname"),
+                "summary": item.get("annotations", {}).get("summary"),
+                "since": item.get("startsAt"),
+            }
+        )
+    return {"received": len(alerts), "status": payload.get("status")}
+
+
+@app.get("/api/alerts")
+def recent_alerts():
+    return {"alerts": db.list_alerts(50)}
 
 
 # SPA отдаётся тем же процессом: один входной адрес (NLB → ВМ:8080).

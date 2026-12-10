@@ -72,7 +72,7 @@ PDF-файл собирает Cloud Function, кладёт его в Object Stor
 | 5 | Terraform | один корневой модуль: сеть, SG, бакеты, ВМ, YDB, функция, NLB; state — в Object Storage (`urfu-tfstate-<suffix>`), ключи вне репозитория (`secrets/`, `.gitignore`) |
 | 6 | VPC | сеть `urfu-net`, подсети в `ru-central1-a` и `ru-central1-d`, правила SG и объяснение маршрутов (ниже) |
 | 7 | Serverless | Cloud Function (PDF) + Serverless YDB (данные) |
-| 8 | Наблюдаемость | приложение пишет метрики `urfu.api.*` в Monium; дашборд `cookbook-overview` создаётся из `monitoring/dashboard.json` (gRPC), алерт — в консоли: [`docs/monitoring.md`](docs/monitoring.md) |
+| 8 | Наблюдаемость | Prometheus + Grafana на ВМ (аналог Monium — он требует биллинг): `/metrics` у приложения, дашборд с графиками, 3 алерта с вебхуком в приложение. Детали: [`docs/monitoring.md`](docs/monitoring.md) |
 
 ## Сервисные аккаунты
 
@@ -161,22 +161,36 @@ YDB_ENDPOINT=... YDB_DATABASE=... YDB_SA_KEY_FILE=secrets/sa-terraform.key.json 
 | PUT | `/api/menu/{week}` | сохранить меню |
 | POST | `/api/menu/{week}/purchases` | собрать покупки, сгенерировать PDF, вернуть абсолютный URL |
 
-## Мониторинг
+## Мониторинг и алерты
 
-Приложение само пишет в Monium метрики `urfu.api.requests`,
-`urfu.api.responses_5xx`, `urfu.api.latency_ms` (`app/metrics.py`, IAM-токен
-сервисного аккаунта ВМ). Дашборд `cookbook-overview` уже создан и
-пересоздаётся командой `make dashboard` из `monitoring/dashboard.json`
-(дашборды доступны только по gRPC, REST отвечает 404). Алерты через API
-недоступны (`POST /monitoring/v1/alerts` → 405) — создаются в консоли, шаги и
-тест уведомления: [`docs/monitoring.md`](docs/monitoring.md).
+Требование 08 — метрики, дашборд с графиками и алертинг. Monium недоступен:
+в учебном облаке нет привязанного биллингового аккаунта, а Monium без него
+отказывается принимать телеметрию (`403 ... has no linked billing account`,
+см. `docs/monium-no-billing.png`). Поэтому на ВМ поднят **самостоятельный
+стек «аналог Monium»**: Prometheus + node_exporter + Grafana.
 
-Быстрый smoke-тест без Monitoring:
+- **Метрики**: приложение отдаёт Prometheus-формат на `GET /metrics`
+  (`http_requests_total{method,route,status}`,
+  `http_request_duration_seconds` (histogram), `urfu_app_up`, плюс стандартные
+  `process_*`); Prometheus скребёт его и node_exporter на ВМ.
+- **Дашборд**: Grafana `http://89.169.129.63:3000` (логин `admin`, пароль — в
+  `secrets/grafana-admin.txt`). Дашборд «Кухня на неделю — API» (uid
+  `urfu-api`) и все datasource/alerts провижинятся из репозитория
+  (`monitoring/grafana/`) — переживают перезапуск и пересоздание ВМ.
+- **Алерты**: `urfu-api-down` (up==0, critical, 2 мин), `urfu-error-rate`
+  (5xx > 10%, warning), `urfu-latency-p95` (p95 > 2 c, warning). Уведомления
+  уходят вебхуком в приложение (`POST /api/alerts/hook`), оно складывает их в
+  YDB, а фронтенд показывает во вкладке «Алерты» — алерт виден и без почты.
+
+Подробности, установка и проверка: [`docs/monitoring.md`](docs/monitoring.md).
+
+Быстрый smoke-тест:
 
 ```bash
 make health         # /api/health через NLB
 make api-smoke      # список рецептов
 make pdf            # PDF за текущую неделю
+curl http://89.169.129.63/metrics | head   # метрики для Prometheus
 ```
 
 ## Лимиты и квоты (учебный аккаунт)
@@ -210,8 +224,8 @@ make pdf            # PDF за текущую неделю
 app/                 FastAPI: main.py, db.py, models.py, pdf_client.py, metrics.py
 frontend/            SPA без сборки: index.html, app.js, styles.css (заливается в бакет)
 functions/pdf/       Cloud Function: index.py + vendor + шрифт DejaVu
-monitoring/          dashboard.json + vendored protos для gRPC-дашборда Monium
-scripts/             build-function.sh, seed.sh, dashboard.sh, monitoring-read.sh
+monitoring/          prometheus.yml + grafana/ (datasource, dashboard, alerts, contact point)
+scripts/             build-function.sh, seed.sh, install-monitoring.sh, deploy-function.sh
 bootstrap/           00-service-accounts.sh
 *.tf                 корневой Terraform-модуль (network, security, nlb, vm, ydb, storage, function)
 docs/                service-accounts.md, monitoring.md

@@ -1,83 +1,107 @@
-# Мониторинг и алерты (Monium)
+# Наблюдаемость: Prometheus + Grafana (аналог Monium)
 
-Наблюдаемость закрыта метриками самого приложения, которые оно пишет в
-Monitoring API (Monium) каждую минуту, и дашбордом, созданным через gRPC API.
+## Почему не Monium
 
-## Метрики приложения
+Требование 08 допускает «Yandex Monium или аналогичный сервис». Monium в этом
+облаке использовать нельзя: у учебного аккаунта нет привязанного биллингового
+аккаунта, и Monium отказывается принимать любую телеметрию:
 
-`app/metrics.py` после каждого запроса копит счётчики и раз в минуту
-(`METRICS_FLUSH_SECONDS`, по умолчанию 60 с) отправляет три метрики в проект
-папки:
+```
+403 {"code":7,"message":"Access denied: project 'monuhstb42ac8da3r66a' has
+no linked billing account. Please link a billing account to enable telemetry
+write operations"}
+```
 
-| Метрика | Что означает |
+Скриншот — `docs/monium-no-billing.png`, UI Monium: «Telemetry is not being
+recorded, as there is no billing account linked». Поэтому на ВМ поднят
+самостоятельный стек, функционально закрывающий требование (метрики +
+дашборд с графиками + алерты и уведомления) и полностью описанный кодом.
+
+## Архитектура
+
+```
+ВМ urfu-app (ru-central1-d)                    NLB 89.169.129.63
+┌────────────────────────────────────┐         ├─ :80   → :8080 (API + SPA)
+│ urfu-app :8080  (/metrics)  ──┐    │         └─ :3000 → :3000 (Grafana)
+│ node_exporter :9100  ─────────┤    │
+│ prometheus :9090  ◄───────────┘    │  scrape 15s
+│ grafana :3000                     │
+└────────────────────────────────────┘
+```
+
+- **Приложение** отдаёт метрики в формате Prometheus текстом на `GET /metrics`
+  (`app/metrics.py`): `http_requests_total{method,route,status}`,
+  `http_request_duration_seconds` (histogram), `urfu_app_up`, стандартные
+  `process_*`. Метрики `/metrics` исключены из агрегатов дашборда и алертов,
+  чтобы скрейпинг не искажал p95.
+- **Prometheus** (`/etc/prometheus/prometheus.yml` из `monitoring/prometheus.yml`)
+  скребёт `localhost:8080/metrics` (job `urfu`) и `localhost:9100` (job `node`),
+  retention 10 дней.
+- **Grafana** отдаёт дашборд и алерты из провижининга
+  (`/etc/grafana/provisioning/` ← `monitoring/grafana/`), ничего не создаётся
+  руками — при пересоздании ВМ всё восстановится из `scripts/install-monitoring.sh`.
+- **Алерты** Grafana → контакт-поинт `webhook` → `POST /api/alerts/hook`
+  приложения → таблица `alerts` в YDB → вкладка «Алерты» в SPA
+  (`GET /api/alerts`, последние 50 записей). История переживает перезапуск
+  приложения и ВМ. Почтовый канал не нужен.
+
+## Что провижинится
+
+| Файл | Что внутри |
 |---|---|
-| `urfu.api.requests` | число запросов за окно |
-| `urfu.api.responses_5xx` | из них ответов 5xx |
-| `urfu.api.latency_ms` | среднее время ответа, мс |
+| `monitoring/prometheus.yml` | job `urfu` (:8080/metrics), job `node` (:9100) |
+| `monitoring/grafana/datasource.yml` | datasource Prometheus `http://127.0.0.1:9090` |
+| `monitoring/grafana/dashboards/urfu-api.json` | дашборд «Кухня на неделю — API», uid `urfu-api`: RPS, доля 5xx, p50/p95, процесс, аптайм |
+| `monitoring/grafana/alerting/rules.yml` | `urfu-api-down` (up==0, 2 мин, critical), `urfu-error-rate` (5xx > 10%, 5 мин, warning), `urfu-latency-p95` (p95 > 2 c, 5 мин, warning) |
+| `monitoring/grafana/alerting/contact-points.yml` | webhook `http://127.0.0.1:8080/api/alerts/hook` |
+| `monitoring/grafana/alerting/policies.yml` | маршрутизация всех алертов в webhook |
 
-Отправка идёт в `POST https://monitoring.api.cloud.yandex.net/monitoring/v2/data/write?service=custom&folderId=<folder>`
-с IAM-токеном сервисного аккаунта ВМ (`sa-app`, роль `monium.metrics.writer`).
-Имя сервиса обязательно — `custom`; `folderId` передаётся query-параметром,
-а в теле время в RFC3339 и без `folderId` (иначе шард вернёт
-`Cannot parse common JSON fields`).
+## Доступ
 
-Проверить, что метрики пишутся:
+- Grafana: <http://89.169.129.63:3000> — логин `admin`, пароль в
+  `secrets/grafana-admin.txt` (создаётся `scripts/install-monitoring.sh`,
+  в git не попадает). Пароль задан через systemd drop-in
+  `GF_SECURITY_ADMIN_PASSWORD`; сменить — поправить
+  `/etc/systemd/system/grafana-server.service.d/override.conf` и перезапустить.
+- Порты 9090/9100/3000 открыты только внутри ВМ; наружу Grafana выходит через
+  отдельный listener NLB `:3000` (Terraform `nlb.tf`), в SG разрешён `:3000`.
+- Prometheus UI — через SSH-туннель:
+  `ssh -i secrets/ssh_key -L 9090:localhost:9090 ubuntu@89.169.157.106`.
 
-```bash
-make monitoring-smoke   # чтение urfu.api.requests за последние 15 минут
-```
-
-## Дашборд
-
-Дашборд `Кухня на неделю — обзор` (`cookbook-overview`, id `fbe59ko0h33rebdlvbfb`)
-уже создан в папке `student-bbe184df1935`. Виджеты:
-
-- «Запросы к API» — `urfu.api.requests`, `SUM` за минуту;
-- «Ответы 5xx» — `urfu.api.responses_5xx`, `SUM`;
-- «Время ответа, мс» — `urfu.api.latency_ms`, `AVG`.
-
-Дашборды и их виджеты в публичном `cloudapi` есть только по gRPC, REST
-(`/monitoring/v3/dashboards`) отвечает 404. Поэтому дашборд создаётся и
-пересоздаётся из `monitoring/dashboard.json`:
+## Установка и обновление
 
 ```bash
-make dashboard          # grpcurl DashboardService.Create/Update из monitoring/dashboard.json
+make monitoring            # залить stack на ВМ и перезапустить сервисы
+# или вручную:
+scripts/install-monitoring.sh
 ```
 
-Смотреть дашборд: консоль → **Monitoring** → **Дашборды** →
-`Кухня на неделю — обзор`.
+Скрипт ставит `prometheus`, `prometheus-node-exporter`, `grafana` из apt,
+кладёт конфиги провижининга, заливает дашборд/алерты, включает сервисы и
+перезапускает Grafana. Идемпотентен.
 
-## Алерт на 5xx
-
-Алерты через API недоступны: `/monitoring/v1/alerts` и `/monitoring/v1/channels`
-работают только на чтение (`POST` → 405). Поэтому алерт создаётся в консоли
-один раз.
-
-1. **Monitoring** → **Алерты** → **Создать алерт**, имя `urfu-5xx`.
-2. Условие: метрика `urfu.api.responses_5xx`, агрегация `SUM`, «больше 0»
-   за 5 минут (порог можно поднять до 1–2, чтобы не шуметь на учебном стенде).
-3. Канал уведомлений: e-mail (кнопка «Создать канал» → E-mail), подтвердить
-   адрес.
-4. Проверка: в карточке алерта нажать **«Проверить уведомление»** — на почту
-   должно прийти тестовое письмо. Скриншот письма/статуса «Уведомление
-   отправлено» — доказательство для сдачи.
-
-Проверка «в бою» (после создания алерта):
+## Проверка
 
 ```bash
-# ломаем бэкенд: 5xx от NLB
-ssh -i secrets/ssh_key ubuntu@$(terraform output -raw vm_external_ip) \
-  'sudo systemctl stop urfu-app'
-for i in $(seq 1 20); do curl -s -o /dev/null http://$(terraform output -raw nlb_public_ip)/api/recipes; sleep 3; done
-# через 5-10 минут должно прийти письмо; возвращаем сервис:
-ssh -i secrets/ssh_key ubuntu@$(terraform output -raw vm_external_ip) \
-  'sudo systemctl start urfu-app'
+curl -s http://89.169.129.63:3000/api/health          # {"database":"ok",...}
+curl -s http://89.169.129.63/metrics | head            # метрики приложения
+curl -s 'http://89.169.129.63:3000/api/search?type=dash-db' -u admin:PW
+curl -s http://89.169.129.63/api/alerts                # последние алерты в БД
 ```
 
-## Smoke-тест без Monitoring
+Тест алерта (выполнен, зафиксирован в БД — см. `GET /api/alerts`):
 
 ```bash
-make health         # /api/health через NLB
-make api-smoke      # список рецептов
-make pdf            # PDF за текущую неделю
+ssh ubuntu@89.169.157.106 'sudo systemctl stop urfu-app'
+# через ~2.5 мин в Grafana «API не отвечает» = Firing, вебхук уходит в приложение
+ssh ubuntu@89.169.157.106 'sudo systemctl start urfu-app'
 ```
+
+## Ограничения
+
+- Один NLB на облако (`ylb.networkLoadBalancers.count = 1`), поэтому Grafana
+  ходит через тот же балансировщик, что и API, отдельным TCP-listener.
+- Grafana доступна по HTTP без TLS (NLB — L4, сертификат не подключить).
+  Для учебного стенда принято; в проде закрывается ingress-прокси или ALB.
+- Метрики живут в Prometheus на диске ВМ (retention 10 дней). ВМ preemptible —
+  при пересоздании история теряется, конфигурация восстанавливается скриптом.
