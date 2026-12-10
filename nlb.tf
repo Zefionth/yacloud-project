@@ -25,10 +25,24 @@ resource "yandex_lb_network_load_balancer" "main" {
   name = "${var.prefix}-nlb"
   type = "external"
 
+  # HTTP: отдаём nginx'у (ACME + редирект на HTTPS).
   listener {
     name        = "http"
     port        = 80
-    target_port = var.app_port
+    target_port = 80
+    protocol    = "tcp"
+
+    external_address_spec {
+      ip_version = "ipv4"
+      address    = yandex_vpc_address.nlb.external_ipv4_address[0].address
+    }
+  }
+
+  # HTTPS: nginx на ВМ терминирует TLS (сертификат Let's Encrypt).
+  listener {
+    name        = "https"
+    port        = 443
+    target_port = 443
     protocol    = "tcp"
 
     external_address_spec {
