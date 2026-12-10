@@ -1,0 +1,26 @@
+# --- секреты и локальное состояние ---
+secrets/
+*.key.json
+*.pem
+.env
+.env.*
+
+# --- terraform ---
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+crash.log
+
+# --- прочее ---
+.venv/
+__pycache__/
+node_modules/
+.DS_Store
+
+# --- локальные артефакты сборки ---
+backend.hcl
+build/
+.tmp/
+functions/pdf/_vendor/
+functions/pdf/fonts/
