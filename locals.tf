@@ -28,12 +28,7 @@ locals {
     txt  = "text/plain; charset=utf-8"
   }
 
-  # Публичное имя: sslip.io отдаёт A-запись вида 89-169-129-63.sslip.io для
-  # IP балансировщика, поэтому валидный сертификат Let's Encrypt выпускается
-  # без покупки домена (см. scripts/setup-https.sh).
-  nlb_ip      = yandex_vpc_address.nlb.external_ipv4_address[0].address
-  app_domain  = "${replace(local.nlb_ip, ".", "-")}.sslip.io"
-  app_url     = "https://${local.app_domain}"
+  app_url = "http://${yandex_vpc_address.nlb.external_ipv4_address[0].address}"
 
   fn_name = "${var.prefix}-pdf"
 

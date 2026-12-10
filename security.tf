@@ -23,20 +23,6 @@ resource "yandex_vpc_security_group" "vm" {
   }
 
   ingress {
-    description    = "HTTP: ACME и редирект на HTTPS (через nginx)"
-    protocol       = "TCP"
-    port           = 80
-    v4_cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  ingress {
-    description    = "HTTPS (nginx терминирует TLS)"
-    protocol       = "TCP"
-    port           = 443
-    v4_cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  ingress {
     description    = "Grafana (порт 3000) — только со своего NLB-адреса"
     protocol       = "TCP"
     port           = 3000

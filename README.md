@@ -16,21 +16,20 @@ PDF-файл собирает Cloud Function, кладёт его в Object Stor
 Почему не to-do и не трекер привычек: сущность — рецепт с составом, а сервис
 делает то, чего не умеет обычный CRUD, — планирует неделю и считает закупку.
 
-Публичный адрес: **https://89-169-129-63.sslip.io** (NLB → nginx :443 → uvicorn :8080).
-HTTP на :80 отдаёт только ACME-челлендж и редирект на HTTPS; сертификат —
-Let's Encrypt на имя `89-169-129-63.sslip.io`, которое `sslip.io` резолвит
-в IP балансировщика (домен покупать не нужно).
+Публичный адрес: **http://89.169.129.63** (NLB → ВМ:8080).
 
 ## Архитектура
 
 ```
                      ┌────────────────────────────────────┐
- пользователь ──────▶│  NLB (TCP :80 и :443)               │
+ пользователь ──────▶│  Network Load Balancer (TCP :80)   │
                      └───────────────┬────────────────────┘
                      target group urfu-tg ← две ВМ
                                      ▼
               ┌──────────────────────────────┐
-              │  nginx (TLS :443) → uvicorn  │
+              │  Две ВМ (a и d)              │
+              │  Ubuntu 24.04 (a и d)        │
+              │  uvicorn :8080               │
               │  ├─ SPA (frontend/)          │
               │  ├─ /api/* FastAPI           │
               │  └─ /metrics (Prometheus)    │──────┐
@@ -48,16 +47,9 @@ Let's Encrypt на имя `89-169-129-63.sslip.io`, которое `sslip.io` р
                                                    └──────────────────────┘
 ```
 
-- **Network Load Balancer** — единственная публичная точка: TCP :80 → ВМ:80
-  (ACME + редирект), TCP :443 → ВМ:443 (TLS), TCP :3000 → Grafana.
+- **Network Load Balancer** — единственная публичная точка, TCP 80 → ВМ:8080.
   Основной балансировщик РФ-облака, дешевле ALB и не требует `vpc.publicAdmin`
   сверх ролей проекта. Healthcheck — TCP :8080, target group содержит обе ВМ.
-- **nginx + Let's Encrypt** на каждой ВМ: терминирует TLS на :443 и проксирует
-  в uvicorn :8080; HTTP закрыт редиректом. Сертификат выпускается
-  `scripts/setup-https.sh` (имя sslip.io от IP балансировщика) и раскладывается
-  на обе ВМ. Таймер `certbot.timer` на ВМ отключён: ACME-челлендж за NLB может
-  попасть на любую ВМ, поэтому продление — `FORCE_RENEW=1 bash scripts/setup-https.sh`
-  (скрипт на время выпуска выводит "лишние" ВМ из target group).
 - **Две ВМ приложения** — `yandex_compute_instance` с `for_each`: зоны
   `ru-central1-a`/`ru-central1-d`, фиксированные внутренние адреса 10.10.0.10 и
   10.10.1.10, публичный IP для отладки (`nat = true`), сервисный аккаунт
@@ -86,7 +78,7 @@ Let's Encrypt на имя `89-169-129-63.sslip.io`, которое `sslip.io` р
 | 1 | CRUD | рецепт: создать, список/поиск, карточка, правка, удаление. Дополнительно — меню недели и PDF-отчёт |
 | 2 | Стек и версии | Python 3.12 + FastAPI, vanilla JS SPA без сборки. Версии зафиксированы в `app/requirements.txt` и `functions/pdf/requirements.txt` |
 | 3 | Статика в Object Storage | `urfu-static`: публичный read, корректные `Content-Type`. CSS/JS/favicon грузятся браузером напрямую из бакета; ВМ отдаёт только HTML-оболочку SPA |
-| 4 | Балансировщик + HTTPS | **Network Load Balancer**: статический IP, listener'ы TCP :80/:443, target group с healthcheck; TLS — Let's Encrypt на nginx, HTTP редиректит на HTTPS |
+| 4 | Балансировщик | **Network Load Balancer**: статический IP, listener TCP :80, target group с healthcheck |
 | 5 | Terraform | один корневой модуль: сеть, SG, бакеты, ВМ, YDB, функция, NLB; state — в Object Storage (`urfu-tfstate-<suffix>`), ключи вне репозитория (`secrets/`, `.gitignore`) |
 | 6 | VPC | сеть `urfu-net`, подсети в `ru-central1-a` и `ru-central1-d`, правила SG и объяснение маршрутов (ниже) |
 | 7 | Serverless | Cloud Function (PDF) + Serverless YDB (данные) |
@@ -109,8 +101,7 @@ Let's Encrypt на имя `89-169-129-63.sslip.io`, которое `sslip.io` р
 
 | Откуда | Куда | Порт | Правило |
 |---|---|---|---|
-| интернет | NLB | 80, 443, 3000 | `ingress`, `0.0.0.0/0` |
-| NLB | ВМ | 80 (ACME + редирект), 443 (nginx TLS), 3000 (Grafana) | `ingress`, `0.0.0.0/0` |
+| интернет | NLB | 80 | `ingress`, `0.0.0.0/0` |
 | NLB / healthcheck | ВМ | 8080 | `ingress`, `0.0.0.0/0` + `predefined_target = loadbalancer_healthchecks` |
 | админ | ВМ | 22 | `ingress`, `var.ssh_allowed_cidrs` |
 | интернет | ВМ | 3000 | `ingress`, `0.0.0.0/0` (Grafana через NLB) |
@@ -133,15 +124,12 @@ bash bootstrap/00-service-accounts.sh
 make init
 make apply
 
-# 3) HTTPS: nginx + сертификат Let's Encrypt на обеих ВМ (идемпотентно)
-bash scripts/setup-https.sh
-
-# 4) адреса
+# 3) адреса
 terraform output -raw app_url
 terraform output -raw nlb_public_ip
 terraform output -json app_nodes    # зона, внутренний и внешний IP каждой ВМ
 
-# 5) демо-данные и проверка PDF
+# 4) демо-данные и проверка PDF
 BASE_URL=$(terraform output -raw app_url) bash scripts/seed.sh
 ```
 
@@ -260,16 +248,14 @@ curl http://89.169.129.63/metrics | head   # метрики для Prometheus
 
 - `releases.hashicorp.com` и `pypi.org` из РФ недоступны: Terraform — с зеркала
   Яндекса, провайдеры — из `terraform-mirror.yandexcloud.net` (глобальный
-  `terraform.rc`), Python-пакеты — с pypi.org (`/etc/pip.conf` на ВМ; IPv6 в сети
-  ВМ отключён, иначе pip выбирает нерабочий AAAA).
+  `terraform.rc`), Python-пакеты — с зеркала Tsinghua (`/etc/pip.conf` на ВМ).
 - ВМ preemptible (`var.vm_preemptible = true`) — дешёвый стенд; сервис
   поднимается автоматически после старта. ВМ две, в разных зонах, NLB
   переключает трафик на живую (проверено: при остановленной `urfu-app`
   сайт отвечает 200 с `urfu-app-b`).
-- NLB работает на L4: TLS не терминирует, поэтому HTTPS сделан reverse-proxy
-  на ВМ (nginx + сертификат Let's Encrypt, `scripts/setup-https.sh`), а NLB
-  просто пробрасывает :443 на :443. Тот же результат можно получить на ALB,
-  но NLB дешевле и не требует `vpc.publicAdmin`.
+- NLB работает на L4: TLS и HTTP-роутинг не поддерживаются, сертификат не
+  подключается. Для учебного проекта достаточно HTTP; при необходимости HTTPS
+  добавляется через отдельный ALB либо reverse-proxy на ВМ.
 
 ## Структура репозитория
 

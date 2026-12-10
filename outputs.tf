@@ -4,16 +4,8 @@ output "folder_id" {
 }
 
 output "app_url" {
-  description = "Публичный адрес приложения (HTTPS через NLB и nginx)"
+  description = "Публичный адрес приложения (через NLB)"
   value       = local.app_url
-}
-
-output "subnet_a_id" {
-  value = yandex_vpc_subnet.a.id
-}
-
-output "subnet_b_id" {
-  value = yandex_vpc_subnet.b.id
 }
 
 output "nlb_public_ip" {
