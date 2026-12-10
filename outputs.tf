@@ -18,6 +18,11 @@ output "vm_external_ip" {
   value       = yandex_compute_instance.app.network_interface[0].nat_ip_address
 }
 
+output "vm_external_ip_b" {
+  description = "Публичный IP второй ВМ (для SSH/администрирования)"
+  value       = yandex_compute_instance.app_b.network_interface[0].nat_ip_address
+}
+
 output "ydb_endpoint" {
   value = yandex_ydb_database_serverless.main.ydb_api_endpoint
 }

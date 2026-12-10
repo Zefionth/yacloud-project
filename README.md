@@ -24,14 +24,17 @@ PDF-файл собирает Cloud Function, кладёт его в Object Stor
                      ┌────────────────────────────────────┐
  пользователь ──────▶│  Network Load Balancer (TCP :80)   │
                      └───────────────┬────────────────────┘
-                                     │ target group → 10.10.0.25:8080
+                       target group → 10.10.0.25:8080
+                                      10.10.1.10:8080
                                      ▼
-                          ┌─────────────────────┐
-                          │  ВМ Ubuntu 24.04    │
-                          │  uvicorn :8080      │
-                          │  ├─ SPA (frontend/) │
-                          │  └─ /api/* FastAPI  │──────┐
-                          └──────────┬──────────┘      │ HTTPS + IAM
+              ┌──────────────────────────────┐
+              │  ВМ Ubuntu 24.04 (зона a)    │
+              │  ВМ Ubuntu 24.04 (зона d)    │
+              │  uvicorn :8080               │
+              │  ├─ SPA (frontend/)          │
+              │  ├─ /api/* FastAPI           │
+              │  └─ /metrics (Prometheus)    │──────┐
+              └──────────┬───────────────────┘      │ HTTPS + IAM
                                      │ YDB SDK         ▼
                           ┌──────────▼──────────┐  ┌──────────────────────┐
                           │  Serverless YDB     │  │  Cloud Function      │
@@ -47,10 +50,13 @@ PDF-файл собирает Cloud Function, кладёт его в Object Stor
 
 - **Network Load Balancer** — единственная публичная точка, TCP 80 → ВМ:8080.
   Основной балансировщик РФ-облака, дешевле ALB и не требует `vpc.publicAdmin`
-  сверх ролей проекта. Healthcheck — TCP :8080.
-- **ВМ** — Ubuntu 24.04, cloud-init ставит python-venv, скачивает бандл приложения
-  из `urfu-code` и поднимает systemd-сервис `urfu-app` (uvicorn, порт 8080).
-  Тот же процесс отдаёт SPA из `/opt/urfu/frontend`, поэтому вход — один адрес.
+  сверх ролей проекта. Healthcheck — TCP :8080, target group содержит обе ВМ.
+- **Две ВМ** в зонах `ru-central1-a` и `ru-central1-d` — Ubuntu 24.04, cloud-init
+  ставит python-venv, скачивает бандл приложения из `urfu-code` и поднимает
+  systemd-сервис `urfu-app` (uvicorn, порт 8080). Тот же процесс отдаёт SPA
+  из `/opt/urfu`, поэтому вход — один адрес. ВМ без статических IP; исходящий
+  трафик идёт через **NAT-шлюз** (таблица маршрутов `urfu-rt-nat`).
+- **Grafana/Prometheus** — на обеих ВМ, слушают 3000, доступны через NLB :3000.
 - **YDB serverless** — таблицы `recipes` (состав рецепта в JSON), `menus`
   (меню недели в JSON), `reports` (кто/когда/какой PDF).
 - **Cloud Function** — принимает от приложения позиции закупки, рисует PDF
@@ -59,7 +65,7 @@ PDF-файл собирает Cloud Function, кладёт его в Object Stor
 - **Object Storage** — публичный бакет отчётов (TTL по `reports_ttl_days`),
   бакет кода (`urfu-code`) и бакет статики (`urfu-static`, задел на CDN).
 - **VPC** — сеть, две подсети в зонах `ru-central1-a`/`ru-central1-d`,
-  security-группы ВМ и NLB.
+  security-группы ВМ, NAT-шлюз с таблицей маршрутов для обеих подсетей.
 
 ## Что закрывает требования
 
@@ -93,7 +99,9 @@ PDF-файл собирает Cloud Function, кладёт его в Object Stor
 | интернет | NLB | 80 | `ingress`, `0.0.0.0/0` |
 | NLB / healthcheck | ВМ | 8080 | `ingress`, `0.0.0.0/0` + `predefined_target = loadbalancer_healthchecks` |
 | админ | ВМ | 22 | `ingress`, `var.ssh_allowed_cidrs` |
+| интернет | ВМ | 3000 | `ingress`, `0.0.0.0/0` (Grafana через NLB) |
 | ВМ | интернет (YDB, Object Storage, зеркала) | any | `egress`, `0.0.0.0/0` |
+| подсети a/d | интернет | any | NAT-шлюз `urfu-nat` + `urfu-rt-nat` (static_route `0.0.0.0/0`) |
 
 NLB работает на L4 и security-групп не имеет; для ВМ создана отдельная группа
 `urfu-sg-vm` в `security.tf` (лимит групп поднят квотой до 20).
@@ -203,8 +211,12 @@ curl http://89.169.129.63/metrics | head   # метрики для Prometheus
 | `ylb.networkLoadBalancers.count` | 1 | **один NLB на облако** — второй создать нельзя, пересоздание только через `terraform destroy -target` |
 | `alb.*` | — | ALB не используется, но квота `alb.loadBalancers.count` = 1 |
 | `vpc.externalStaticAddresses.count` | 2 | один статический IP занят NLB |
+| `compute.instanceCores.count.ru-central1-a` | поднят до 7 | на две ВМ (по 2 vCPU) |
+| `compute.instanceCores.count.ru-central1-d` | поднят до 6 | вторая ВМ в зоне d |
 
-Квоты поднимаются через консоль → «Квоты» (заявка обрабатывается ~2–3 часа).
+Квоты поднимаются через консоль → «Квоты» (заявка обрабатывается ~2–3 часа,
+в нашем случае пришла за минуты). Дисковую квоту не просили: `ru-central1-d`
+держит 53/71 GiB, 10 GiB на вторую ВМ влезают.
 Зоны `ru-central1-b`/`f` в аккаунте не выделены — ресурсы создаются в `a` и `d`.
 
 ## Особенности окружения
@@ -213,7 +225,9 @@ curl http://89.169.129.63/metrics | head   # метрики для Prometheus
   Яндекса, провайдеры — из `terraform-mirror.yandexcloud.net` (глобальный
   `terraform.rc`), Python-пакеты — с зеркала Tsinghua (`/etc/pip.conf` на ВМ).
 - ВМ preemptible (`var.vm_preemptible = true`) — дешёвый стенд; сервис
-  поднимается автоматически после старта.
+  поднимается автоматически после старта. ВМ две, в разных зонах, NLB
+  переключает трафик на живую (проверено: при остановленной `urfu-app`
+  сайт отвечает 200 с `urfu-app-b`).
 - NLB работает на L4: TLS и HTTP-роутинг не поддерживаются, сертификат не
   подключается. Для учебного проекта достаточно HTTP; при необходимости HTTPS
   добавляется через отдельный ALB либо reverse-proxy на ВМ.
