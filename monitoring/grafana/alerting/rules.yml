@@ -26,7 +26,7 @@ groups:
             datasourceUid: __expr__
             model:
               conditions:
-                - evaluator: {params: [0], type: eq}
+                - evaluator: {params: [0.5], type: lt}
                   operator: {type: and}
                   query: {params: [B]}
                   reducer: {type: last}
